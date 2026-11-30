@@ -1,0 +1,61 @@
+#include <iostream>
+#include <fstream>
+#include <string>
+
+using namespace std;
+
+// Fungsi untuk membuat dan menulis konten ke file index.html
+void buatFileHtml() {
+    // Membuka file dalam mode tulis (output) menggunakan ofstream
+    ofstream htmlFile("index.html");
+    
+    if (htmlFile.is_open()) {
+        // Menulis struktur kode HTML ke dalam file
+        htmlFile << "<!DOCTYPE html>\n";
+        htmlFile << "<html lang=\"id\">\n";
+        htmlFile << "<head>\n";
+        htmlFile << "    <meta charset=\"UTF-8\">\n";
+        htmlFile << "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n";
+        htmlFile << "    <title>Pacman - C++ Project</title>\n";
+        htmlFile << "    <style>\n";
+        htmlFile << "        body {\n";
+        htmlFile << "            background-color: #111;\n";
+        htmlFile << "            color: #ffcc00;\n";
+        htmlFile << "            font-family: 'Courier New', Courier, monospace;\n";
+        htmlFile << "            text-align: center;\n";
+        htmlFile << "            margin-top: 100px;\n";
+        htmlFile << "        }\n";
+        htmlFile << "        .container {\n";
+        htmlFile << "            border: 4px dashed #0000ff;\n";
+        htmlFile << "            display: inline-block;\n";
+        htmlFile << "            padding: 30px;\n";
+        htmlFile << "            background-color: #000;\n";
+        htmlFile << "            border-radius: 10px;\n";
+        htmlFile << "        }\n";
+        htmlFile << "        h1 { color: #ffff00; text-shadow: 2px 2px #ff0000; }\n";
+        htmlFile << "        p { color: #ffffff; }\n";
+        htmlFile << "    </style>\n";
+        htmlFile << "</head>\n";
+        htmlFile << "<body>\n";
+        htmlFile << "    <div class=\"container\">\n";
+        htmlFile << "        <h1>C++ PACMAN PROJECT</h1>\n";
+        htmlFile << "        <p>Halaman web ini digenerate secara otomatis menggunakan program C++.</p>\n";
+        htmlFile << "        <p><b>Status:</b> Berhasil terhubung dengan modul File Text & Function!</p>\n";
+        htmlFile << "    </div>\n";
+        htmlFile << "</body>\n";
+        htmlFile << "</html>\n";
+        
+        // Menutup file setelah selesai menulis untuk membebaskan resource[span_3](start_span)[span_3](end_span)
+        htmlFile.close();
+        cout << "Berhasil! File index.html telah dibuat." << endl;
+    } else {
+        cerr << "Gagal membuat file index.html!" << endl;
+    }
+}
+
+int main() {
+    // Memanggil fungsi utama pembuatan file
+    buatFileHtml();
+    
+    return 0;
+}
