@@ -1,0 +1,385 @@
+#include <iostream>
+#include <vector>
+#include <string>
+#include <cmath>
+#include <cstdlib>
+#include <ctime>
+#include <ncurses.h> // Menggunakan Ncurses sesuai Modul 11 & 12
+
+using namespace std;
+
+const int ROWS = 15;
+const int COLS = 30;
+
+const vector<string> MAP_TEMPLATE = {
+    "##############################",
+    "#o............##............o#",
+    "#.###.###.###.##.###.###.###.#",
+    "#............................#",
+    "#.###.#.#####.##.#####.#.###.#",
+    "#.....#.......##.......#.....#",
+    "#####.###.###.##.###.###.#####",
+    "......#................#......",
+    "#####.#.#####.##.#####.#.#####",
+    "#.....#.......##.......#.....#",
+    "#.###.###.###.##.###.###.###.#",
+    "#............................#",
+    "#.###.###.###.##.###.###.###.#",
+    "#o............##............o#",
+    "##############################"
+};
+
+// Arah: 0 = Atas, 1 = Bawah, 2 = Kiri, 3 = Kanan
+const int DR[4] = {-1, 1, 0, 0};
+const int DC[4] = {0, 0, -1, 1};
+
+struct Pacman {
+    int r, c;
+    int dir;
+    int nextDir;
+    bool mouthOpen;
+};
+
+struct Ghost {
+    int r, c;
+    int dir;
+    char symbol;
+    int moveCooldown;
+};
+
+enum GameState { MENU, PLAYING, PAUSED, WIN, GAMEOVER };
+
+vector<string> grid;
+int dotsLeft = 0;
+Pacman pacman;
+vector<Ghost> ghosts;
+
+int score = 0;
+int highScore = 0;
+int lives = 3;
+int frightenedTimer = 0;
+GameState gameState = MENU;
+bool waitingForDirection = true;
+string statusText = "SIAP";
+
+void resetMap() {
+    grid = MAP_TEMPLATE;
+    dotsLeft = 0;
+    for (int r = 0; r < ROWS; r++) {
+        for (int c = 0; c < COLS; c++) {
+            if (grid[r][c] == '.' || grid[r][c] == 'o') {
+                dotsLeft++;
+            }
+        }
+    }
+}
+
+void resetPositions() {
+    waitingForDirection = true;
+    pacman = {11, 14, 3, 3, true};
+    ghosts = {
+        {3, 13, 2, 'M', 0},
+        {3, 16, 3, 'W', 1},
+        {7, 13, 2, 'A', 2},
+        {7, 16, 3, 'H', 3}
+    };
+}
+
+void addPoints(int points) {
+    score += points;
+    if (score > highScore) {
+        highScore = score;
+    }
+}
+
+void startNewGame() {
+    score = 0;
+    lives = 3;
+    frightenedTimer = 0;
+    resetMap();
+    resetPositions();
+    gameState = PLAYING;
+    statusText = "PILIH ARAH";
+    clear();
+}
+
+bool isValidMove(int r, int c, int dir, int& outR, int& outC) {
+    int nr = r + DR[dir];
+    int nc = (c + DC[dir] + COLS) % COLS;
+    if (nr < 0 || nr >= ROWS || grid[nr][nc] == '#') {
+        return false;
+    }
+    outR = nr;
+    outC = nc;
+    return true;
+}
+
+void steer(int dir) {
+    if (gameState != PLAYING) return;
+    pacman.nextDir = dir;
+    int nr, nc;
+    if (waitingForDirection && isValidMove(pacman.r, pacman.c, dir, nr, nc)) {
+        pacman.dir = dir;
+        waitingForDirection = false;
+        statusText = "MAIN      ";
+    }
+}
+
+void togglePause() {
+    if (gameState == PLAYING) {
+        gameState = PAUSED;
+        statusText = "JEDA      ";
+    } else if (gameState == PAUSED) {
+        gameState = PLAYING;
+        statusText = waitingForDirection ? "PILIH ARAH" : "MAIN      ";
+    }
+}
+
+void movePacman() {
+    int nr, nc;
+    if (isValidMove(pacman.r, pacman.c, pacman.nextDir, nr, nc)) {
+        pacman.dir = pacman.nextDir;
+    }
+
+    if (!isValidMove(pacman.r, pacman.c, pacman.dir, nr, nc)) {
+        pacman.mouthOpen = false;
+        return;
+    }
+
+    pacman.r = nr;
+    pacman.c = nc;
+    pacman.mouthOpen = !pacman.mouthOpen;
+
+    char cell = grid[nr][nc];
+    if (cell == '.' || cell == 'o') {
+        grid[nr][nc] = ' ';
+        dotsLeft--;
+        if (cell == 'o') {
+            frightenedTimer = 70;
+            addPoints(50);
+        } else {
+            addPoints(10);
+        }
+
+        if (dotsLeft == 0) {
+            addPoints(200);
+            gameState = WIN;
+            statusText = "MENANG    ";
+        }
+    }
+}
+
+void moveGhosts() {
+    int opposite[4] = {1, 0, 3, 2};
+    bool frightened = frightenedTimer > 0;
+
+    for (auto& ghost : ghosts) {
+        ghost.moveCooldown++;
+        int interval = frightened ? 3 : 2;
+        if (ghost.moveCooldown % interval != 0) continue;
+
+        vector<int> valid;
+        int nr, nc;
+        for (int d = 0; d < 4; d++) {
+            if (isValidMove(ghost.r, ghost.c, d, nr, nc)) {
+                valid.push_back(d);
+            }
+        }
+        if (valid.empty()) continue;
+
+        vector<int> options;
+        for (int d : valid) {
+            if (d != opposite[ghost.dir]) options.push_back(d);
+        }
+        if (options.empty()) options = valid;
+
+        int chosen = options[rand() % options.size()];
+        if ((rand() % 100) < 65) {
+            double best = frightened ? -1e9 : 1e9;
+            for (int d : options) {
+                isValidMove(ghost.r, ghost.c, d, nr, nc);
+                double dist = hypot(nr - pacman.r, nc - pacman.c);
+                if (frightened ? (dist > best) : (dist < best)) {
+                    best = dist;
+                    chosen = d;
+                }
+            }
+        }
+
+        isValidMove(ghost.r, ghost.c, chosen, nr, nc);
+        ghost.dir = chosen;
+        ghost.r = nr;
+        ghost.c = nc;
+    }
+}
+
+void checkGhostCollisions() {
+    for (auto& ghost : ghosts) {
+        if (ghost.r == pacman.r && ghost.c == pacman.c) {
+            if (frightenedTimer > 0) {
+                addPoints(100);
+                ghost.r = (pacman.r == 7 && pacman.c == 14) ? 3 : 7;
+                ghost.c = 14;
+                continue;
+            }
+
+            lives--;
+            if (lives <= 0) {
+                gameState = GAMEOVER;
+                statusText = "GAME OVER ";
+            } else {
+                resetPositions();
+                statusText = "PILIH ARAH";
+            }
+            return;
+        }
+    }
+}
+
+void drawGame() {
+    clear();
+
+    // Cetak HUD
+    attron(COLOR_PAIR(5)); // Teks putih/normal untuk HUD
+    mvprintw(0, 0, "SKOR: %d  |  BEST: %d  |  NYAWA: %d  |  STATUS: %s", score, highScore, lives, statusText.c_str());
+    mvprintw(1, 0, "==============================================================");
+    attroff(COLOR_PAIR(5));
+
+    vector<string> displayGrid = grid;
+
+    char pacChar = 'C';
+    if (pacman.mouthOpen) {
+        if (pacman.dir == 0) pacChar = 'v';
+        else if (pacman.dir == 1) pacChar = '^';
+        else if (pacman.dir == 2) pacChar = '>';
+        else if (pacman.dir == 3) pacChar = '<';
+    } else {
+        pacChar = 'O';
+    }
+    displayGrid[pacman.r][pacman.c] = pacChar;
+
+    for (const auto& ghost : ghosts) {
+        displayGrid[ghost.r][ghost.c] = (frightenedTimer > 0) ? 'x' : ghost.symbol;
+    }
+
+    // Cetak Papan dengan Pewarnaan Per Karakter (Modul 12)
+    for (int r = 0; r < ROWS; r++) {
+        for (int c = 0; c < COLS; c++) {
+            char ch = displayGrid[r][c];
+            if (ch == '#') {
+                attron(COLOR_PAIR(1)); // Dinding (Biru)
+                mvprintw(2 + r, c, "%c", ch);
+                attroff(COLOR_PAIR(1));
+            } else if (ch == '.' || ch == 'o') {
+                attron(COLOR_PAIR(2)); // Titik / Pellets (Kuning)
+                mvprintw(2 + r, c, "%c", ch);
+                attroff(COLOR_PAIR(2));
+            } else if (ch == 'C' || ch == 'O' || ch == 'v' || ch == '^' || ch == '<' || ch == '>') {
+                attron(COLOR_PAIR(2)); // Pac-Man (Kuning)
+                mvprintw(2 + r, c, "%c", ch);
+                attroff(COLOR_PAIR(2));
+            } else if (ch == 'x') {
+                attron(COLOR_PAIR(4)); // Hantu panik (Cyan)
+                mvprintw(2 + r, c, "%c", ch);
+                attroff(COLOR_PAIR(4));
+            } else if (ch == 'M' || ch == 'W' || ch == 'A' || ch == 'H') {
+                attron(COLOR_PAIR(3)); // Hantu (Merah/Magenta)
+                mvprintw(2 + r, c, "%c", ch);
+                attroff(COLOR_PAIR(3));
+            } else {
+                mvprintw(2 + r, c, "%c", ch);
+            }
+        }
+    }
+
+    attron(COLOR_PAIR(5));
+    mvprintw(ROWS + 2, 0, "==============================================================");
+    mvprintw(ROWS + 3, 0, "Gerak: Panah / W A S D | Jeda: P / Esc | Keluar: Q");
+    attroff(COLOR_PAIR(5));
+    
+    refresh();
+}
+
+void showOverlay(const string& title, const string& desc) {
+    clear();
+    attron(COLOR_PAIR(3));
+    mvprintw(2, 2, "========================================");
+    mvprintw(3, 4, "%s", title.c_str());
+    mvprintw(4, 4, "%s", desc.c_str());
+    mvprintw(5, 2, "========================================");
+    attroff(COLOR_PAIR(3));
+    
+    attron(COLOR_PAIR(2));
+    mvprintw(6, 2, "Tekan [ENTER] untuk mulai main, atau [Q] untuk keluar...");
+    attroff(COLOR_PAIR(2));
+    refresh();
+}
+
+int main() {
+    srand(static_cast<unsigned int>(time(0)));
+
+    initscr();
+    cbreak();
+    noecho();
+    keypad(stdscr, TRUE);
+    curs_set(0);
+    timeout(145);
+
+    // Inisialisasi Warna Ncurses (Modul 12)
+    start_color();
+    init_pair(1, COLOR_BLUE, COLOR_BLACK);    // 1. Dinding: Teks Biru, Background Hitam[span_8](start_span)[span_8](end_span)[span_9](start_span)[span_9](end_span)
+    init_pair(2, COLOR_YELLOW, COLOR_BLACK);  // 2. Pacman & Titik: Teks Kuning, Background Hitam[span_10](start_span)[span_10](end_span)[span_11](start_span)[span_11](end_span)
+    init_pair(3, COLOR_RED, COLOR_BLACK);     // 3. Hantu: Teks Merah, Background Hitam[span_12](start_span)[span_12](end_span)[span_13](start_span)[span_13](end_span)
+    init_pair(4, COLOR_CYAN, COLOR_BLACK);    // 4. Hantu Panik: Teks Cyan, Background Hitam[span_14](start_span)[span_14](end_span)[span_15](start_span)[span_15](end_span)
+    init_pair(5, COLOR_WHITE, COLOR_BLACK);   // 5. Teks Umum / HUD: Teks Putih, Background Hitam[span_16](start_span)[span_16](end_span)[span_17](start_span)[span_17](end_span)
+
+    showOverlay("PAC-MAN LABIRIN", "Makan semua titik dan hindari hantu!");
+
+    while (true) {
+        int ch = getch();
+        if (ch != ERR) {
+            if (ch == KEY_UP || ch == 'w' || ch == 'W') steer(0);
+            else if (ch == KEY_DOWN || ch == 's' || ch == 'S') steer(1);
+            else if (ch == KEY_LEFT || ch == 'a' || ch == 'A') steer(2);
+            else if (ch == KEY_RIGHT || ch == 'd' || ch == 'D') steer(3);
+            else if (ch == 'q' || ch == 'Q') {
+                break;
+            }
+            else if (ch == 'p' || ch == 'P' || ch == 27) {
+                togglePause();
+                drawGame();
+            }
+            else if (gameState == MENU || gameState == WIN || gameState == GAMEOVER) {
+                if (ch == '\n' || ch == KEY_ENTER) {
+                    startNewGame();
+                    drawGame();
+                }
+            }
+        }
+
+        if (gameState == PLAYING) {
+            if (!waitingForDirection) {
+                movePacman();
+                if (gameState == PLAYING) checkGhostCollisions();
+
+                if (gameState == PLAYING && !waitingForDirection) {
+                    moveGhosts();
+                    checkGhostCollisions();
+                }
+
+                if (frightenedTimer > 0) frightenedTimer--;
+            }
+
+            if (gameState == WIN) {
+                showOverlay("KAMU MENANG!", "Skor akhir kamu: " + to_string(score));
+            } else if (gameState == GAMEOVER) {
+                showOverlay("KETANGKEP HANTU!", "Skor akhir kamu: " + to_string(score));
+            } else {
+                drawGame();
+            }
+        }
+    }
+
+    endwin();
+    return 0;
+}
