@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
-#include <ncurses.h> // Menggunakan Ncurses sesuai Modul 11 & 12
+#include <ncurses.h> 
 
 using namespace std;
 
@@ -262,7 +262,7 @@ void drawGame() {
         displayGrid[ghost.r][ghost.c] = (frightenedTimer > 0) ? 'x' : ghost.symbol;
     }
 
-    // Cetak Papan dengan Pewarnaan Per Karakter (Modul 12)
+    // Cetak Papan dengan Pewarnaan Per Karakter
     for (int r = 0; r < ROWS; r++) {
         for (int c = 0; c < COLS; c++) {
             char ch = displayGrid[r][c];
